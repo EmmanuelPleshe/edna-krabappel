@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Edna Krabappel - Project Monitor</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f0f0f;
+      color: #e5e5e5;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      color: #a3a3a3;
+    }
+    .subtitle {
+      font-size: 0.875rem;
+      color: #737373;
+      margin-bottom: 2rem;
+    }
+    .projects-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1.5rem;
+    }
+    .project-card {
+      background: #1a1a1a;
+      border: 1px solid #262626;
+      border-radius: 12px;
+      padding: 1.5rem;
+      transition: all 0.2s ease;
+    }
+    .project-card:hover {
+      border-color: #404040;
+      transform: translateY(-2px);
+    }
+    .project-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .project-indicator {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .project-name {
+      font-weight: 600;
+      font-size: 1.125rem;
+    }
+    .project-type {
+      font-size: 0.75rem;
+      color: #737373;
+      background: #262626;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      margin-left: auto;
+    }
+    .project-path {
+      font-size: 0.875rem;
+      color: #525252;
+      margin-bottom: 1rem;
+      font-family: monospace;
+    }
+    .stats-row {
+      display: flex;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .stat {
+      flex: 1;
+    }
+    .stat-label {
+      font-size: 0.75rem;
+      color: #737373;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+    .git-info {
+      display: flex;
+      gap: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid #262626;
+      font-size: 0.875rem;
+      color: #a3a3a3;
+    }
+    .git-info span {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+    .git-branch {
+      color: #22c55e;
+    }
+    .git-ahead {
+      color: #3b82f6;
+    }
+    .git-behind {
+      color: #ef4444;
+    }
+    .git-clean {
+      color: #22c55e;
+    }
+    .git-dirty {
+      color: #eab308;
+    }
+    .git-untracked {
+      color: #f97316;
+    }
+    .last-updated {
+      font-size: 0.75rem;
+      color: #525252;
+      margin-top: 0.75rem;
+    }
+    .error {
+      color: #ef4444;
+      font-size: 0.875rem;
+      padding: 0.5rem;
+      background: #1f1f1f;
+      border-radius: 6px;
+      margin-top: 0.5rem;
+    }
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem;
+      background: #1a1a1a;
+      border-radius: 8px;
+      margin-bottom: 2rem;
+    }
+    .refresh-info {
+      font-size: 0.875rem;
+      color: #737373;
+    }
+    .refresh-btn {
+      background: #262626;
+      border: none;
+      color: #e5e5e5;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.875rem;
+      transition: background 0.2s;
+    }
+    .refresh-btn:hover {
+      background: #333;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 3rem;
+      color: #737373;
+    }
+  </style>
+</head>
+<body>
+  <h1>Edna Krabappel</h1>
+  <p class="subtitle">Project Monitor Dashboard</p>
+
+  <div class="status-bar">
+    <span class="refresh-info">Auto-refresh every <span id="interval">30</span>s</span>
+    <button class="refresh-btn" onclick="refreshAll()">Refresh Now</button>
+  </div>
+
+  <div class="projects-grid" id="projects"></div>
+
+  <script>
+    let config = null;
+    let refreshTimer = null;
+
+    async function loadConfig() {
+      const response = await fetch('projects.json');
+      config = await response.json();
+      document.getElementById('interval').textContent = config.refreshInterval / 1000;
+    }
+
+    async function getGitInfo(projectPath) {
+      try {
+        const basePath = window.location.origin + '/' + projectPath;
+        const gitDir = `${projectPath}/.git`;
+
+        let branch = '';
+        let ahead = 0;
+        let behind = 0;
+        let status = [];
+        let filesModified = 0;
+        let filesUntracked = 0;
+
+        try {
+          const headResp = await fetch(`${gitDir}/HEAD`);
+          if (headResp.ok) {
+            const headText = await headResp.text();
+            const match = headText.match(/ref: refs\/heads\/(.+)/);
+            branch = match ? match[1] : 'unknown';
+          }
+        } catch (e) {}
+
+        try {
+          const commitsResp = await fetch(`${gitDir}/logs/HEAD`);
+          if (commitsResp.ok) {
+            const commitsText = await commitsResp.text();
+            const lines = commitsText.trim().split('\n');
+            if (lines.length > 1) {
+              const lastCommit = lines[lines.length - 1];
+              const parts = lastCommit.split('\t');
+              if (parts.length >= 2) {
+                const msg = parts[1];
+                const match = msg.match(/^([^:]+):/);
+              }
+            }
+          }
+        } catch (e) {}
+
+        try {
+          const indexResp = await fetch(`${gitDir}/index`);
+          if (indexResp.ok) {
+            const arrayBuffer = await indexResp.arrayBuffer();
+            const bytes = new Uint8Array(arrayBuffer);
+            let pos = 0;
+            const readString = () => {
+              let str = '';
+              while (pos < bytes.length && bytes[pos] !== 0) {
+                str += String.fromCharCode(bytes[pos]);
+                pos++;
+              }
+              pos++;
+              return str;
+            };
+            const read32 = () => {
+              const v = bytes[pos] | (bytes[pos+1] << 8) | (bytes[pos+2] << 16) | (bytes[pos+3] << 24);
+              pos += 4;
+              return v;
+            };
+
+            if (bytes.length > 4) {
+              pos = 0;
+              const sig = String.fromCharCode(...bytes.slice(0, 4));
+              if (sig === 'DIRC') {
+                pos = 8;
+                const entryCount = read32();
+                for (let i = 0; i < entryCount && pos < bytes.length - 64; i++) {
+                  pos += 62;
+                  readString();
+                  readString();
+                  filesModified++;
+                }
+              }
+            }
+          }
+        } catch (e) {}
+
+        try {
+          const origResp = await fetch(`${gitDir}/ORIG_HEAD`);
+          if (!origResp.ok) throw new Error('no orig');
+        } catch (e) {
+          if (filesModified > 0) {
+            status.push(`${filesModified} modified`);
+          }
+        }
+
+        try {
+          const untrackedResp = await fetch(`${projectPath}/.gitignore`);
+          if (!untrackedResp.ok) {
+            filesUntracked = 0;
+          }
+        } catch (e) {}
+
+        return { branch, ahead, behind, status: status.join(', '), filesModified };
+      } catch (e) {
+        return { branch: '?', ahead: 0, behind: 0, status: 'error', filesModified: 0 };
+      }
+    }
+
+    async function getProjectStats(projectPath) {
+      try {
+        const response = await fetch(projectPath + '/package.json');
+        if (response.ok) {
+          const pkg = await response.json();
+          return {
+            name: pkg.name,
+            version: pkg.version,
+            dependencies: Object.keys(pkg.dependencies || {}).length,
+            devDependencies: Object.keys(pkg.devDependencies || {}).length
+          };
+        }
+      } catch (e) {}
+
+      try {
+        const response = await fetch(projectPath + '/Cargo.toml');
+        if (response.ok) {
+          const text = await response.text();
+          const nameMatch = text.match(/name\s*=\s*"([^"]+)"/);
+          const versionMatch = text.match(/version\s*=\s*"([^"]+)"/);
+          return {
+            name: nameMatch ? nameMatch[1] : 'unknown',
+            version: versionMatch ? versionMatch[1] : '0.0.0',
+            dependencies: 0,
+            devDependencies: 0
+          };
+        }
+      } catch (e) {}
+
+      return { name: projectPath, version: '?', dependencies: 0, devDependencies: 0 };
+    }
+
+    async function renderProject(project) {
+      const stats = await getProjectStats(project.path);
+      const gitInfo = await getGitInfo(project.path);
+
+      const statusClass = gitInfo.status === 'error' ? 'git-dirty' : 'git-clean';
+      const statusText = gitInfo.status || 'clean';
+
+      const card = document.createElement('div');
+      card.className = 'project-card';
+      card.innerHTML = `
+        <div class="project-header">
+          <div class="project-indicator" style="background: ${project.color}"></div>
+          <span class="project-name">${project.name}</span>
+          <span class="project-type">${project.type}</span>
+        </div>
+        <div class="project-path">${project.path}</div>
+        <div class="stats-row">
+          <div class="stat">
+            <div class="stat-label">Version</div>
+            <div class="stat-value">${stats.version}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Dependencies</div>
+            <div class="stat-value">${stats.dependencies}</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">Dev Deps</div>
+            <div class="stat-value">${stats.devDependencies}</div>
+          </div>
+        </div>
+        <div class="git-info">
+          <span class="git-branch">⎇ ${gitInfo.branch || '?'}</span>
+          ${gitInfo.filesModified > 0 ? `<span class="git-dirty">✎ ${gitInfo.filesModified}</span>` : ''}
+          <span class="${statusClass}">${statusText}</span>
+        </div>
+        <div class="last-updated">Last updated: ${new Date().toLocaleTimeString()}</div>
+      `;
+      return card;
+    }
+
+    async function refreshAll() {
+      const container = document.getElementById('projects');
+      container.innerHTML = '';
+
+      if (!config || !config.projects.length) {
+        container.innerHTML = '<div class="empty-state">No projects configured</div>';
+        return;
+      }
+
+      for (const project of config.projects) {
+        const card = await renderProject(project);
+        container.appendChild(card);
+      }
+    }
+
+    async function init() {
+      await loadConfig();
+      await refreshAll();
+
+      if (config && config.refreshInterval) {
+        refreshTimer = setInterval(refreshAll, config.refreshInterval);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

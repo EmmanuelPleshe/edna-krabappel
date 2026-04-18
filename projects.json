@@ -1,0 +1,24 @@
+{
+  "projects": [
+    {
+      "id": "obsidian-bujo",
+      "name": "Obsidian Bujo Agent",
+      "path": "obsidian-ollama-bujo-agent",
+      "type": "obsidian-plugin",
+      "buildCommand": "npm run build",
+      "devCommand": "npm run dev",
+      "color": "#7c3aed"
+    },
+    {
+      "id": "sasquatch-ham",
+      "name": "Sasquatch HAM Logger",
+      "path": "sasquatch-ham",
+      "type": "svelte-tauri",
+      "buildCommand": "npm run build",
+      "devCommand": "npm run tauri dev",
+      "color": "#ea580c"
+    }
+  ],
+  "refreshInterval": 30000,
+  "theme": "dark"
+}
